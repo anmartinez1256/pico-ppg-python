@@ -1,0 +1,9 @@
+# The GUI (required)
+PySide6>=6.5          # or PyQt6; the GUI uses whichever is installed
+pyserial>=3.5         # the USB serial link to the timing Pico
+
+# Optional
+pyusb>=1.2            # HP 8656B through an NI GPIB-USB-HS adapter (also needs libusb: brew install libusb on a Mac)
+pyvisa>=1.13          # Keysight DSOX2002A scope (Scope / Data tab) or a VISA GPIB adapter
+pyvisa-py>=0.7
+mpremote>=1.24        # copies firmware/main.py onto the Pico

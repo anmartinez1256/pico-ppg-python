@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Pico-PPG-Software
+Comment=PICO NMR Pulse Programmer GUI (timing Pico)
+Exec=python3 @DIR@/pico_ppg_software.py --port /dev/pico-ppg-timing
+Path=@DIR@
+Terminal=false
+Categories=Science;
