@@ -373,7 +373,8 @@ def write_sr(rx, aud):
         aud_srclk.value(0)
     aud_rclk.value(1)
     aud_rclk.value(0)
-    audio, rxatt = aud, rx
+    aud_ser.value(0)                # rest low: a HIGH here would feed an unpowered +5 V rail through U3's input
+    audio, rxatt = aud, rx         # clamp and could defeat supply_ok()'s "no +5 V on J4" check
 
 
 def write_audio(b):
