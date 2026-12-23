@@ -3569,18 +3569,31 @@ try:
         fs, sp = w2.comp.fsys, w2.comp.scan_pulses[0]
         t = lambda us_: round(us_ * 1e-6 * fs)
         check(w2.comp.ok and w2.seq.get()[1].on == ["TX1", "RX1", "RX2"] and sp["MIX"] == [(t(19), t(26))]
-              and sp["TX1"] == sp["RX1"] == sp["RX2"] == [(t(30), t(80))] and sp["TX2"] == []
+              and sp["TX1"] == [(t(20), t(25)), (t(30), t(80))] and sp["RX1"] == sp["RX2"] == [(t(30), t(80))] and sp["TX2"] == []
               and any(x.startswith("RX1 is on while TX1 is on") for x in w2.comp.warnings),
-              f"compiled: MIX around the RF pulse, the ticked lines over the step, RX1 with TX1 warned: {w2.comp.warnings}")
+              f"compiled: MIX around the RF pulse, TX1 with it by itself, the ticked lines over the step, RX1 with TX1 warned: "
+              f"{w2.comp.warnings}")
+        w2.seq.add()                                  # + Add step: a new row has what the transmit board needs
+        new = w2.seq.get()[-1]
+        check((new.tx_lead, new.tx_lag, new.on) == ("12us", "7us", []) and w2.seq.rows[-1]["v"]["tx_lead"].text() == "12us"
+              and "TX1 comes on with it by itself" in w2.seq.rows[-1]["v"]["out"].toolTip(),
+              f"+ Add step on VER 2.0: MIX lead 12us, MIX lag 7us, nothing ticked: {new}")
+        w2.seq.delete()
+        w2.seq.select(0)
+        w2.seq.insert()
+        new = w2.seq.get()[0]
+        check((new.label, new.after, new.delay, new.tx_lead) == ("new step", "START", "12us", "12us"),
+              f"Insert above the first row: its delay leaves room for the MIX lead: {new}")
+        w2.seq.delete()
         check(w2.get_setup().to_json().startswith('{\n  "board": "ver2",'), "a setup saved on VER 2.0 says so")
         # the Combined Rx board on J5: RX1 (RX_EN) and RX2 (LO_EN) both gate it; MIX is the transmitter gate
         rxp = lambda steps: w2._compile(core.Setup(mode="sequence", period="1 ms", scans="1", steps=steps)).warnings
         cw = rxp([core.Step(label="acq", after="START", delay="1us", duration="100us", phase="-", on=["RX1", "RX2"]),
-                  core.Step(label="p90", delay="150ns", duration="5us", phase="0")])
+                  core.Step(label="p90", delay="150ns", duration="5us", phase="0", tx_lead="0us", tx_lag="0us")])
         check(any(x.startswith("RX1 goes low only 153.3 ns before MIX opens (t = 101.2 µs)") for x in cw),
               f"VER 2.0: RX1 and RX2 dropped 150 ns (23 clocks) before the RF pulse: warned, MIX named: {cw}")
         cw = rxp([core.Step(label="lo", after="START", delay="0us", duration="20us", phase="-", on=["RX2"]),
-                  core.Step(label="p90", after="START", delay="5us", duration="2us", phase="0")])
+                  core.Step(label="p90", after="START", delay="5us", duration="2us", phase="0", tx_lead="0us", tx_lag="0us")])
         check(any(x.startswith("RX2 is still on when MIX opens (t = 5 µs): it gates the Rx board (LO_EN") for x in cw),
               f"VER 2.0: RX2 (LO_EN) still on when MIX opens: warned (the compiler's own check is RX1 only): {cw}")
         f1 = os.path.join(RUN, "rev1_setup.json")     # a rev1 file (no "board"): RX on GP5, AUX on GP9

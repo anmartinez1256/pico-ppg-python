@@ -5,7 +5,12 @@ pulse sequences on 16 TTL outputs (ten pulse outputs, six attenuator steps). The
 sequences, uploads them and runs them, and can also drive an HP 8656B signal generator, a Neocera LTC-20
 temperature controller and a Keysight DSOX2002A scope.
 
-This package is the complete Python version: GUI 2026-10-22, firmware 3.8.
+This package is the complete Python version: GUI 2026-12-22, firmware 3.8.
+
+**New on 2026-12-22 (Timing Board VER 2.0):** every RF pulse of the Pulse-sequence tab now turns TX1 on by itself (before,
+no RF left the transmit board unless TX1 was ticked), and new rows start with MIX lead 12us and MIX lag 7us. An RF row with
+less, and a Manual phase pulse without MIX or TX1, is warned. rev1 / VER 1.1 programs play exactly as before. Not yet tried
+on the real boards.
 
 ## What is in here
 

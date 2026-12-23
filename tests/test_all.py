@@ -258,6 +258,8 @@ def ref_sequence_model(setup):
             if ph:                                                   # RF pulse: TX and the FIX / VAR path gate around it
                 s0, e0 = times[n]
                 trims = trims_of(steps[i])
+                if core.BOARD.key == "ver2":                         # TX1 (the TX board's TXON) with every RF pulse, ticked or not
+                    raw["TX1"].append((s0, e0))
                 raw[core.BOARD.tx_gate].append((max(0, s0 - trims["tx_lead"]), e0 + trims["tx_lag"]))
                 if paths:                                            # (paths[0], paths[1]) = (FIX, VAR)
                     raw[paths[0] if att_at(s0) == 0 else paths[1]].append((max(0, s0 - trims["path_lead"]), e0 + trims["path_lag"]))
@@ -2173,9 +2175,39 @@ try:
     sp = c.scan_pulses[0]
     check(c.ok and sp["MIX"] == [(us(19), us(27)), (us(89), us(102))] and sp["PH0"] == [(us(20), us(25))]
           and sp["PH90"] == [(us(90), us(100))], f"MIX opens 1 us before and closes 2 us after each phase pulse: {sp['MIX']}")
-    check(sp["TX1"] == sp["RX2"] == sp["TRIG"] == [(us(30), us(80))] and sp["TX2"] == [(us(90), us(100))] and sp["RX1"] == []
+    check(sp["RX2"] == sp["TRIG"] == [(us(30), us(80))] and sp["TX2"] == [(us(90), us(100))] and sp["RX1"] == []
           and "FIX" not in sp and "VAR" not in sp, "the ticked lines play as ticked; no path gate opens with an RF pulse "
           "(the 3 us / 4 us F/V trims are not used)")
+    check(sp["TX1"] == [(us(20), us(25)), (us(30), us(80)), (us(90), us(100))], "TX1 comes on with both RF pulses by itself, "
+          f"for their own length, and over the step it is ticked in: {sp['TX1']}")
+    # the transmit board's rule (TXEN = MIX on >= 12 us before TXON = TX1, off >= 7 us after it) and its warnings
+    gate_warn = lambda c: [x for x in c.warnings if "the transmit board needs MIX on" in x]
+    check(len(gate_warn(c)) == 1 and gate_warn(c)[0].startswith("Steps 1, 3: ") and "MIX lead to 12us and MIX lag to 7us" in
+          gate_warn(c)[0], f"1 us / 2 us MIX trims are warned once, for the two RF steps only: {gate_warn(c)}")
+    dflt = core.Setup(mode="sequence")
+    c = full_check(dflt, "VER 2.0: the program a new sequence starts with")
+    sp = c.scan_pulses[0]
+    check(c.ok and sp["PH0"] == sp["TX1"] == [(us(12), us(22))] and sp["MIX"] == [(0, us(29))] and not c.warnings,
+          f"a new VER 2.0 sequence: RF with TX1 from 12 to 22 us inside MIX from 0 to 29 us, no warning: {sp['TX1']} {sp['MIX']} "
+          f"{c.warnings}")
+    edge = lambda lead, lag: gate_warn(core.compile_setup(sequence([("p", "5us", "0", [], "", "", {"after": "START", "delay": "20us",
+                                                                                                "tx_lead": lead, "tx_lag": lag})])))
+    check(not edge("12us", "7us") and not edge("20us", "9us") and edge("11.99us", "7us") and edge("12us", "6.99us"),
+          "12 us and 7 us or more are not warned, 10 ns less of either is")
+    c = full_check(sequence([("p", "5us", "0 -", [], "", "", {"after": "START", "delay": "20us", "tx_lead": "12us", "tx_lag": "7us"})],
+                            scans="2"), "VER 2.0: a phase list with an empty scan")
+    check(c.scan_pulses[0]["TX1"] == [(us(20), us(25))] and c.scan_pulses[1]["TX1"] == [], "a scan whose phase entry is — has no TX1")
+    c = full_check(sequence([("p", "2us", "0", [], "1", "50", {"after": "START", "delay": "20us", "loop_gap": "30us",
+                                                              "tx_lead": "12us", "tx_lag": "7us"})]), "VER 2.0: 50 repeats")
+    sp = c.scan_pulses[0]
+    check(c.ok and len(sp["TX1"]) == 50 and sp["TX1"] == sp["PH0"], "TX1 follows each of 50 repeated pulses")
+    man = lambda **ch: [x for x in core.compile_setup(manual({k: dict(delay=d, width=w) for k, (d, w) in ch.items()})).warnings
+                        if "no RF leaves the transmit board" in x]
+    check(man(PH0=("20us", "5us"))[0].startswith("MIX and TX1 are never on during a phase pulse")
+          and man(PH0=("20us", "5us"), MIX=("8us", "24us"))[0].startswith("TX1 is never on")
+          and man(PH0=("20us", "5us"), MIX=("8us", "24us"), TX1=("30us", "5us"))
+          and not man(PH0=("20us", "5us"), MIX=("8us", "24us"), TX1=("20us", "5us")) and not man(RX1=("1us", "5us")),
+          "Manual tab: a phase pulse without MIX or TX1 is warned, one with both (and a program without RF) is not")
     bad = sequence([("p", "5us", "0", [], "", "", {"after": "START", "delay": "20us", "path_lead": "abc"})])
     check(core.compile_setup(bad).ok, "VER 2.0: the F/V trims are not read, so a bad one is no error")
     rx_tx = lambda on, ph="0": core.compile_setup(sequence([("s", "5us", ph, on, "", "", {"after": "START", "delay": "20us"})], trims="1us")).warnings
@@ -2205,6 +2237,10 @@ try:
 finally:
     core.use_board("rev1")
 c = full_check(zero_then_10("0.5us"), "rev1: 0 dB, then 10 dB 0.5 us later")
+st = core.Step()
+check(st.tx_lead == st.tx_lag == "0us" and core.first_step().delay == "0us" and not core.BOARD.rf_lines
+      and not any("transmit board" in x for x in core.compile_setup(core.Setup(mode="sequence")).warnings),
+      "rev1 unchanged: a new step has no TX lead or lag, nothing comes on by itself, no transmit-board warning")
 check(c.ok and not core.compile_setup(bad).ok, "rev1 unchanged: the 0 dB pulse is on FIX, past the attenuators, so they may "
       "switch during it; a bad F/V trim is an error")
 # setup files: a file says which board it was saved for ("board", none = rev1), and is moved onto the board in use by job

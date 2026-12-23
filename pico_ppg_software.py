@@ -8,7 +8,8 @@ gates, TX, RX, FIX, VAR, TRIG, AUX and the six steps of the transmitter attenuat
 gates (0° to VAR) are not TTL outputs: they drive the on-board -VSW switch driver (OUT J1-J8, /OUT J19-J26, 0 V or
 -VSW); TRIG and AUX stay TTL on J9/J10.  The VER 2.0 board (Engineer > System > Timing board, or --board ver2) has
 MIX, TX1, TX2, RX1, TRIG, RX2 on GP4..GP9, all TTL (J6 TX GATES, J5 RX GATES): MIX opens around every RF pulse as TX
-does, a step turns TX1, TX2, RX1, TRIG and RX2 on from a tick list, and there are no FIX / VAR path gates.  The board
+does (new rows: 12us before, 7us after), TX1 comes on with every RF pulse by itself, a step turns TX1, TX2, RX1, TRIG and
+RX2 on from a tick list, and there are no FIX / VAR path gates.  The board
 is picked at start (use_board), before the tabs are built from it.
 
 Window layout
@@ -1567,7 +1568,8 @@ class SequenceTab(QtWidgets.QWidget):
         tx, names = core.NAME[core.BOARD.tx_gate], ", ".join(core.NAME[k] for k in LINES)
         if self.TICKS:                            # wider than the list box: room for 'RX1 + TRIG + RX2' (no F/V columns)
             v["out"] = TickCombo(LINES, vals["out"], width=160)
-            v["out"].setToolTip(f"the outputs this step turns on: tick any of {names} ({tx} follows the phase)")
+            auto = "".join(f"; {core.NAME[k]} comes on with it by itself" for k in core.BOARD.rf_lines)
+            v["out"].setToolTip(f"the outputs this step turns on: tick any of {names} ({tx} follows the phase{auto})")
         else:
             v["out"] = mkcombo(self.OUT_CHOICES, vals["out"], width=120)
             v["out"].setToolTip(f"the outputs this step turns on: {names} or a combination ({tx} follows the phase, "
@@ -1667,14 +1669,14 @@ class SequenceTab(QtWidgets.QWidget):
 
     def add(self):
         steps = self.get()
-        steps.append(core.Step(label=f"step {len(steps) + 1}", after="START" if not steps else "prev"))
+        steps.append(core.Step(label=f"step {len(steps) + 1}") if steps else core.first_step())
         self._commit(steps, len(steps) - 1)
 
     def insert(self):
         steps = self.get()
         i = self.sel if self.sel is not None else 0
         self._shift_refs(steps, i + 1, +1)
-        steps.insert(i, core.Step(label="new step", after="START" if i == 0 else "prev"))
+        steps.insert(i, core.Step(label="new step") if i else dataclasses.replace(core.first_step(), label="new step"))
         self._commit(steps, i)
 
     def duplicate(self):
@@ -1700,7 +1702,7 @@ class SequenceTab(QtWidgets.QWidget):
                              f"(After = {st.after})", "warn")
         self._shift_refs(steps, i + 2, -1)
         if not steps:
-            steps = [core.Step(label="step 1", after="START")]
+            steps = [core.first_step()]
         self._commit(steps, min(i, len(steps) - 1))
 
     def _swap(self, i, j):

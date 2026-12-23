@@ -157,7 +157,7 @@ GP4–GP9 carry other lanes (same buffer pins per GP):
 | key | GPIO | bit value | job | rev1 / VER 1.1 lane on that pin |
 |---|---|---|---|---|
 | `MIX` | GP4 | 0x0010 | opens `tx_lead` before every RF pulse and closes `tx_lag` after it, as TX does | TX |
-| `TX1` | GP5 | 0x0020 | turned on per step; counts as transmit in the checks (RX1 open while it is on is warned; a static TX1 asks the CW-RF question) | RX |
+| `TX1` | GP5 | 0x0020 | comes on with every RF pulse of the Pulse-sequence tab by itself, for the pulse's own length (since 2026-12-22: it is the transmit board's TXON, and without it no RF leaves that board); can also be turned on per step; counts as transmit in the checks (RX1 open while it is on is warned; a static TX1 asks the CW-RF question) | RX |
 | `TX2` | GP6 | 0x0040 | turned on per step; general-purpose, no checks | FIX |
 | `RX1` | GP7 | 0x0080 | the receiver gate, as RX: turned on per step, with the receiver warnings | VAR |
 | `TRIG` | GP8 | 0x0100 | as before | TRIG |
@@ -1095,7 +1095,11 @@ set its Phase to **—**, or it opens TX. The trims start at 0: set them to what
 need.
 
 **On the VER 2.0 board** the trim columns are **MIX lead** and **MIX lag** (MIX opens around every RF pulse as TX
-does) and there are no F/V columns (no path gates; a file's F/V values are kept, unshown). **Outputs** is a tick
+does) and there are no F/V columns (no path gates; a file's F/V values are kept, unshown). A new row starts with MIX
+lead **12us** and MIX lag **7us**, what the combined TX board needs (TXEN on at least 12 µs before TXON, off at least
+7 µs after it), and the first row with a 12us Delay so that the lead fits; an RF row with less is warned, not changed.
+**TX1 comes on with every RF pulse by itself**, ticked or not, for the pulse's own length (`Board.rf_lines`). The Manual
+tab adds nothing by itself: a phase pulse there without MIX and TX1 is warned. **Outputs** is a tick
 list instead of a list of combinations, since five lines make 32: click it, tick any of **TX1**, **TX2**, **RX1**,
 **TRIG**, **RX2** (the list stays open while you tick; click outside it to close), and the box shows the ticked
 lines, e.g. `RX1 + TRIG + RX2`. TX1 counts as transmit (`RX1 is on while TX1 is on` is warned), TX2 and RX2 are

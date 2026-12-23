@@ -12,7 +12,8 @@ Sixteen outputs on GP0..GP15 (the rev1 and VER 1.1 boards; VER 2.0 below):
                           high = that step inserted, so the total is the sum of the high steps (0..42 dB)
 The VER 2.0 board (draft, owner 2026-10-16) renames and reorders GP4..GP9, which leave as TTL on J6 TX GATES and
 J5 RX GATES for a separate driver board: GP4 MIX (opens around every RF pulse, as TX does), GP5 TX1 and GP6 TX2
-(turned on per step; TX1 counts as transmit in the checks, TX2 is general-purpose), GP7 RX1 (the receiver gate, as
+(turned on per step; TX1 also comes on with every RF pulse by itself, since 2026-12-22, and counts as transmit in the
+checks; TX2 is general-purpose), GP7 RX1 (the receiver gate, as
 RX), GP8 TRIG, GP9 RX2 (general-purpose, as AUX).  It has no path gates, so every RF pulse passes the attenuators.
 The firmware plays bit n on GPn on every board; use_board() (the GUI: Engineer > System > Timing board, or --board)
 picks the lane map.
@@ -111,6 +112,10 @@ class Board:
     aliases: dict               # names from earlier versions or the other board -> this board's lane with that job
     driver: tuple = ()          # lanes that reach the RF switches through a TC4428A driver channel (74LS07 -> J175 ->
                                 # TC4428A on the VER 1.0 driver board; on board on VER 1.1): the gate-delay table's lanes
+    rf_lines: tuple = ()        # lines every RF (phase) pulse turns on for its own length, ticked or not (VER 2.0: TX1,
+                                # the combined TX board's TXON: without it no RF leaves that board)
+    tx_lead: str = "0us"        # the tx gate's lead and lag of a new step, and the least the transmit board needs: an RF
+    tx_lag: str = "0us"         # step with less is warned ("0us" = no check)
 
 
 BOARDS = {b.key: b for b in (
@@ -119,7 +124,9 @@ BOARDS = {b.key: b for b in (
           driver=("PH0", "PH90", "PH180", "PH270", "TX", "RX", "FIX", "VAR")),          # VER 1.1: GP0..GP7 on board
     Board("ver2", "VER 2.0", OUTPUTS_VER2, "MIX", (), ("TX1", "TX2", "RX1", "TRIG", "RX2"), ("RX1",), ("MIX", "TX1"),
           {"ADC": "RX2", "SCOPE": "TRIG", "TX": "MIX", "RX": "RX1", "AUX": "RX2"},     # FIX / VAR: no lane with their job
-          driver=("PH0", "PH90", "PH180", "PH270", "MIX", "TX1", "TX2", "RX1", "RX2")),  # the driver board's 9 channels
+          driver=("PH0", "PH90", "PH180", "PH270", "MIX", "TX1", "TX2", "RX1", "RX2"),   # the driver board's 9 channels
+          # combined TX board (CTL-J2): MIX -> TXEN, TX1 -> TXON; TXEN on >= 12 us before TXON, off >= 7 us after it
+          rf_lines=("TX1",), tx_lead="12us", tx_lag="7us"),
 )}
 BOARD_DEFAULT = "rev1"
 ATT_KEYS = ("ATT1", "ATT2", "ATT4", "ATT5", "ATT10", "ATT20")
@@ -348,8 +355,9 @@ class Step:
     phase: str = "0"            # "-", "0", "90", "180", "270" (or x, y, -x, -y); several = cycled over scans
     atten: str = "0"            # attenuator setting for this RF pulse, e.g. "1+4"; "0" = no step (rev1: FIX path); "" = keep;
                                 # not used by a step without a phase (only RF pulses switch the attenuators)
-    tx_lead: str = "0us"        # TX (VER 2.0: MIX) opens this long before a phase pulse ...
-    tx_lag: str = "0us"         # ... and closes this long after it
+    tx_lead: str = field(default_factory=lambda: BOARD.tx_lead)      # TX (VER 2.0: MIX) opens this long before a phase
+    tx_lag: str = field(default_factory=lambda: BOARD.tx_lag)        # pulse and closes this long after it (new step: rev1
+                                # 0 and 0, VER 2.0 12us and 7us, what the combined TX board needs)
     path_lead: str = "0us"      # FIX / VAR opens this long before a phase pulse ...
     path_lag: str = "0us"       # ... and closes this long after it (next to an RF pulse on the other path, the
                                 # gap must cover the earlier pulse's lag and the later one's lead); VER 2.0: not used
@@ -357,6 +365,11 @@ class Step:
     loop_from: str = ""         # loop back to this step number ("" = this step)
     loop_times: str = ""        # how many times the block runs in total ("" or 1 = no loop)
     loop_gap: str = ""          # Gap: the delay of repeats 2..N of that loop, in place of Delay ("" = use Delay)
+
+
+def first_step():
+    """The step a new, empty sequence starts with: an RF pulse whose delay leaves room for the tx gate's lead."""
+    return Step(label="step 1", after="START", delay=BOARD.tx_lead)
 
 
 def default_siggen():
@@ -591,7 +604,7 @@ class Setup:
     att_lead: str = "0"         # sequence tab: the attenuators switch this long before an RF pulse that changes them (ZFAT: 15 us max; the compiler warns when it is shorter)
     att_idle: str = "0"         # Pulse-sequence tab: attenuator setting between scans and when stopped
     att_idle_manual: str = "0"       # Manual tab: its own
-    steps: list = field(default_factory=lambda: [Step(label="step 1", after="START")])
+    steps: list = field(default_factory=lambda: [first_step()])
     siggen: dict = field(default_factory=default_siggen)          # Pulse-sequence tab: HP 8656B frequency / level
     siggen_manual: dict = field(default_factory=default_siggen)   # Manual tab: its own
     audio: dict = field(default_factory=default_audio)            # Pulse-sequence tab: demodulator filter I/Q corners
@@ -685,7 +698,7 @@ class Setup:
                     if k not in raw:
                         setattr(st, k, _as_str(d[k], k))
         if not steps:
-            steps = [Step(label="step 1", after="START")]
+            steps = [first_step()]
         kinds = {f.name: f.type for f in fields(Setup)}
         top = {k: _as_str(d[k], k) for k, t in kinds.items() if t == "str" and k in d}
         if "mode" in top:
@@ -1211,6 +1224,13 @@ def compile_manual(setup, fsys=FSYS_DEFAULT, max_words=MAX_WORDS_DEFAULT):
             pulses[o.key] = [(d + k * iv, d + k * iv + w) for k in range(n)]
     if not pulses and not ctx.E:
         ctx.W.append("No outputs are switched on in the Manual tab")
+    rf = [iv for k in PHASE_KEYS for iv in pulses.get(k, ())]
+    if rf and BOARD.rf_lines:                     # this tab plays only what is set: nothing opens the transmitter by itself
+        shut = [NAME[k] for k in (BOARD.tx_gate,) + BOARD.rf_lines
+                if not any(s < e2 and s2 < e for s, e in rf for s2, e2 in pulses.get(k, ()))]
+        if shut:
+            ctx.W.append(f"{' and '.join(shut)} {'are' if len(shut) > 1 else 'is'} never on during a phase pulse, so no RF "
+                         f"leaves the transmit board (the Manual tab does not add {'them' if len(shut) > 1 else 'it'})")
     end = max((e for lst in pulses.values() for _, e in lst), default=0)
     try:
         att = parse_atten(setup.att_manual)
@@ -1373,9 +1393,11 @@ class _Abort(Exception):
 
 def _parse_steps(ctx, steps):
     """The step table in clocks: one _ParsedStep per row, None for a row with an error (reported in ctx.E).
-    Also warns once for the RF steps whose FIX/VAR lead is shorter than their TX lead.  A board without path gates
+    Also warns once for the RF steps whose FIX/VAR lead is shorter than their TX lead, and once for those whose TX (MIX)
+    lead or lag is under what the board's transmitter needs (Board.tx_lead / tx_lag).  A board without path gates
     (VER 2.0) reads no path_lead / path_lag: they are 0 (and a file's value for them is kept, not checked)."""
-    parsed, short_lead = [], []
+    parsed, short_lead, short_gate = [], [], []
+    need_lead, need_lag = (round(parse_time(t) * ctx.fsys) for t in (BOARD.tx_lead, BOARD.tx_lag))
     tx, paths = NAME[BOARD.tx_gate], "/".join(NAME[k] for k in BOARD.paths)
     trim_names = (("tx_lead", f"{tx} lead"), ("tx_lag", f"{tx} lag"))
     if BOARD.paths:
@@ -1410,9 +1432,14 @@ def _parse_steps(ctx, steps):
         p = _ParsedStep(dur, dly, ph, ref, edge, lines, att, *trims, gap)
         if p.rf and BOARD.paths and p.path_lead < p.tx_lead:
             short_lead.append(i)
+        if p.rf and (p.tx_lead < need_lead or p.tx_lag < need_lag):
+            short_gate.append(i)
         parsed.append(p)
     if short_lead:
         ctx.W.append(f"{_who(short_lead)}: {paths} lead is shorter than {tx} lead, so {tx} opens before the path is selected")
+    if short_gate:
+        ctx.W.append(f"{_who(short_gate)}: the transmit board needs {tx} on {ctx.ft(need_lead)} before the RF and {ctx.ft(need_lag)} "
+                     f"after it: set {tx} lead to {BOARD.tx_lead} and {tx} lag to {BOARD.tx_lag} or more")
     return parsed
 
 
@@ -1766,7 +1793,8 @@ def _phase_cycle(ctx, parsed, order):
 
 def _phase_scans(ctx, parsed, placed, K, path, att_pulses, max_words, cal=None, active_end=0):
     """The K scans of the phase cycle as [(pattern, duration)] states.  Each RF pulse gets its phase gate for that
-    scan, TX (VER 2.0: MIX) from tx_lead before to tx_lag after it and its path gate (path[n]: FIX or VAR; None on a
+    scan, the board's rf_lines with it (VER 2.0: TX1, ticked or not), TX (VER 2.0: MIX) from tx_lead before to tx_lag
+    after it and its path gate (path[n]: FIX or VAR; None on a
     board without path gates) from path_lead before to path_lag after it; gates that would open before t = 0 open at
     0 (one warning).  Once the states built exceed the budget, the remaining scans are left empty (ctx.partial).
     cal: the gate-delay table (gate_cal_active) or None; with one each scan is compensated (_compensate) and padded to
@@ -1789,6 +1817,8 @@ def _phase_scans(ctx, parsed, placed, K, path, att_pulses, max_words, cal=None, 
             ph = p.phases[k % len(p.phases)]
             if ph:                                           # RF pulse: TX gate and transmitter path gate around it
                 _add(pulses[ph], s, e)
+                for key in BOARD.rf_lines:                   # VER 2.0: TX1 (a ticked one is the same interval: merged)
+                    _add(pulses[key], s, e)
                 t0, t1 = s - p.tx_lead, e + p.tx_lag
                 g0, g1 = s - p.path_lead, e + p.path_lag
                 if t0 < 0 or (gate and g0 < 0):

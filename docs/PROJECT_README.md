@@ -230,7 +230,9 @@ saved in `config.json` and used from the next start (`--board ver2` for one run)
 Firmware 3.6 also reads the board-ID strap on GP20 (R32, 1 kΩ to GND on VER 2.0) and reports it in `*IDN?`: if the Pico's
 board is not the one the GUI runs, the Status title turns red, Run, Upload, TTL ON and static levels are refused, and
 the GUI offers to save the Pico's board and restart on its lanes.
-On VER 2.0, MIX opens around every RF pulse as TX does; a step turns TX1, TX2, RX1, TRIG and RX2 on from a tick list;
+On VER 2.0, MIX opens around every RF pulse as TX does (a new row: 12 µs before to 7 µs after, what the combined TX board
+needs; less is warned), and TX1 comes on with every RF pulse by itself (since 2026-12-22; without TX1 no RF leaves the TX
+board). In the Manual tab set both yourself. A step turns TX1, TX2, RX1, TRIG and RX2 on from a tick list;
 TX1 counts as transmit and RX1 as the receiver in the warnings; TX2 and RX2 are general-purpose; there are no FIX / VAR
 path gates, so the attenuators hold still through every RF pulse, 0 dB ones too, until its gates close. A setup file
 saved on one board opens on the other by job (RX ↔ RX1, AUX ↔ RX2, TX ↔ MIX). MANUAL sections 3.1, 3.4a, 5.2c1 and 7
@@ -357,7 +359,7 @@ A sequence is a list of pulses played from top to bottom, in the **Pulses** tabl
 - an **Atten** dropdown with all 64 attenuator combinations, sorted by total and showing the steps (`5 dB (1+4)`,
   `5 dB (5)`, …, `42 dB (1+2+4+5+10+20)`), or **keep**;
 - the four gate trims **TX lead / lag** and **F/V lead / Lag** (FIX/VAR), all 0 for a new row (VER 2.0 board: only
-  **MIX lead / lag**, no path gates);
+  **MIX lead / lag**, 12us and 7us for a new row, no path gates);
 - an **Outputs** dropdown for **RX, TRIG and AUX** (—, one of them, or a combination such as `RX + TRIG`; VER 2.0: a
   tick list of **TX1, TX2, RX1, TRIG, RX2** that stays open while you tick);
 - **× times** and **Gap** (below, *Repeats*).
